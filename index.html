@@ -242,17 +242,60 @@ function eventMath(e){
 function eventPage(){
  let e=activeEvent(),head=heading('Event budget',false);
  if(hidden)return head+card('Privacy mode','Show balances to manage events.');
- let top=head+`<div class="toolbar">${btn('+ Event',"eventEdit('new')")}<button class="btn secondary" onclick="document.getElementById('eventFile').click()">Import bookings</button><input hidden type="file" id="eventFile" accept=".json,application/json" onchange="readBookings(this)"></div>`;
- if(!e)return top+card('Plan your next event','Create an event or import a Duit Eced event file. Choose savings to see your balance after each booking.');
+ let top=`<div class="toolbar">${btn('+ Event',"eventEdit('new')")}<button class="btn secondary" onclick="document.getElementById('eventFile').click()">Import bookings</button><input hidden type="file" id="eventFile" accept=".json,application/json" onchange="readBookings(this)"></div>`;
+ if(!e)return head+top+card('Plan your next event','Create an event or import a Duit Eced event file. Choose savings to see your balance after each booking.');
  let z=eventMath(e),cashText=x=>rm(x/100),line=(t,x)=>`<div class="between" style="padding:5px 0"><span>${t}</span><strong>${cashText(x)}</strong></div>`;
  let todayHere=localDate(),when=d=>!d?'No date · reserved first':(d<todayHere?'Overdue · ':d===todayHere?'Today · ':'')+planFmt(d);
- let item=b=>`<div style="padding:12px 0;border-top:1px solid var(--line);overflow-wrap:anywhere"><div class="between"><b>${esc(b.title)}</b><button class="link" onclick="eventEdit('items',${e.items.indexOf(b)})">Edit ›</button></div><div class="muted">${esc([b.category,b.payer,b.note].filter(Boolean).join(' · '))}</div>${b.cost==null?'Price needed':line('Paid '+rm(b.paid)+' of '+rm(b.cost),eventDue(b))}${eventDue(b)?'<strong>'+when(b.date)+'</strong>'+line('My share due · '+n(b.share)+'%',eventShare(b)):''}</div>`;
+ let overdue=z.open.filter(b=>b.date&&b.date<todayHere),settled=e.items.filter(b=>b.cost!=null&&!eventDue(b));
+ let deposits=sum(e.topups.filter(t=>t.date>=todayHere),t=>cents(t.amount));
+ let percent=z.total?Math.floor(100*z.paid/z.total):0;
+ let metric=(label,value,tone='')=>`<div class="evmetric" style="color:${tone||'inherit'}"><span>${label}</span><b>${cashText(value)}</b></div>`;
+ let item=b=>{
+  let due=eventDue(b),late=overdue.includes(b),paid=settled.includes(b);
+  let state=b.cost==null?'Price needed':paid?'Paid':b.paid?'Part-paid':'Unpaid';
+  return `<button type="button" class="evrow" data-set="${paid?'paid':due?'open':'unknown'}" data-late="${late}" onclick="eventEdit('items',${e.items.indexOf(b)})">
+  <span><b>${esc(b.title)}</b><small style="color:${late?'var(--red)':paid?'var(--green)':'var(--muted)'}">${state}${due?' · '+when(b.date):''}</small></span>
+  <span><b>${b.cost==null?'—':paid?rm(b.cost):cashText(due)+' due'}</b>
+  <small>${due?'Paid '+rm(b.paid):'Edit ›'}</small>${due&&b.share!=100?'<small>Mine '+cashText(eventShare(b))+'</small>':''}</span></button>`
+ };
  let next=z.schedule.find(x=>x.add);
- return top+`<label>Event<select onchange="chosenEvent=this.value;render()">${options(eventList(),e.id)}</select></label>`+
- card(esc(e.name),`<div class="muted">${e.date?planFmt(e.date):'Date open'} · ${e.items.length} bookings</div>`+
- line('Known cost',z.total)+line('Already paid',z.paid)+line('Outstanding',z.due)+line('My remaining share',z.mine)+
- (z.unknown.length?'<p>Price missing · '+z.unknown.map(b=>esc(b.title)).join(', ')+'. Excluded from totals.</p>':'')+
- '<div class="toolbar">'+btn('+ Booking',"eventEdit('items')")+btn('Edit event',"eventEdit('event')",'secondary')+'</div>')+
+ let filters=[['all','All',e.items.length],['open','Unpaid',z.open.length],['late','Overdue',overdue.length],['paid','Paid',settled.length]];
+ return head+`<style>
+ #main .evsummary{padding:13px;margin-bottom:10px}
+ .evsummary select{width:100%;font-weight:700;padding:7px 10px;font-size:16px}
+ .evgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:9px 0}
+ .evmetric{border-radius:11px;padding:8px 10px;background:var(--bg);overflow-wrap:anywhere}
+ .evmetric:nth-child(-n+2){background:var(--soft)}
+ .evmetric span,.evsub,.evrow small{display:block;font-size:12px;line-height:1.4;color:var(--muted)}
+ .evmetric b{font-size:clamp(15px,4.4vw,20px);font-variant-numeric:tabular-nums;letter-spacing:-.4px}
+ .evbar{height:6px;border-radius:9px;background:var(--line);overflow:hidden;margin:6px 0}
+ .evbar div{height:100%;background:var(--green)}
+ .evfilters{display:flex;gap:4px;flex-wrap:wrap;margin:6px 0}
+ .evfilters button{background:var(--bg);border:0;border-radius:9px;padding:8px 6px;font-size:12px;font-weight:650;flex:auto}
+ .evfilters button[aria-pressed=true]{background:var(--solid);color:white}
+ .evrow:not([hidden]){width:100%;display:flex;justify-content:space-between;gap:8px;text-align:left;padding:10px 0;background:none;border:0;border-top:1px solid var(--line);font-size:14px;overflow-wrap:anywhere}
+ .evrow span:last-child{text-align:right;flex-shrink:0;max-width:50%}
+ .evrow[data-late=true] b{color:var(--red)}
+ .evdetails summary{font-weight:700;cursor:pointer;padding:8px 0}
+ .evdetails .card{box-shadow:none;border:0;padding:0;margin:8px 0}
+ @media(min-width:720px){.evgrid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+ </style>
+ <section class="card evsummary">
+ <select aria-label="Choose event" onchange="chosenEvent=this.value;render()">${options(eventList(),e.id)}</select>
+ <div class="evgrid">
+ ${metric('Top-up needed',z.need,z.need?'var(--accent)':'var(--green)')}
+ ${metric('Final balance',z.balance,z.balance<0?'var(--red)':'var(--green)')}
+ ${metric('Total cost'+(z.unknown.length?'*':''),z.total)}
+ ${metric('Paid · '+percent+'%',z.paid,'var(--green)')}
+ ${metric('Unpaid balance',z.due)}
+ ${metric('Overdue · '+overdue.length,sum(overdue,eventDue),overdue.length?'var(--red)':'')}
+ </div>
+ <div class="evbar"><div style="width:${percent}%"></div></div>
+ <div class="evsub">Savings ${cashText(z.funds)} · Planned deposits ${cashText(deposits)}<br>My share due ${cashText(z.mine)} · Balance excludes extra top-ups</div>
+ ${next?'<div style="font-size:13px;color:var(--accent);margin-top:5px"><b>First top-up '+cashText(next.add)+'</b> · '+when(next.date)+'</div>':''}
+ ${z.unknown.length?'<div class="evsub">* Excludes '+z.unknown.map(b=>esc(b.title)).join(', ')+' (price missing)</div>':''}
+ <div style="display:flex;gap:8px;margin-top:9px;flex-wrap:wrap">${btn('+ Booking',"eventEdit('items')")}${btn('Choose savings',"eventEdit('event')",'secondary')}</div></section>
+ <details class="card evdetails" style="padding:6px 14px"><summary>Payment timeline & savings</summary>`+
  card('Allocated savings',`<div class="muted">${s.goals.filter(g=>e.funds.includes(g.id)).map(g=>esc(g.name)).join(' · ')||'No savings selected'}</div>`+
  line('Available now',z.funds)+line('Top-up without future deposits',Math.max(0,z.mine-z.funds))+line('Planned deposits',sum(e.topups.filter(t=>t.date>=localDate()),t=>cents(t.amount)))+
  line('Extra needed by deadlines',z.need)+line('Final balance before extra',z.balance)+
@@ -261,7 +304,17 @@ function eventPage(){
  '<p class="note">Uses current goal balances. Record actual payments and deposits in your accounts separately. Remove deposits once recorded. Past planned deposits are excluded. This plan does not move money or change Budget planner.</p>'+
  e.topups.map((t,i)=>`<button class="link" onclick="eventEdit('topups',${i})">${esc(t.title)} · ${planFmt(t.date)} · ${rm(t.amount)} · Edit</button>`).join(''))+
  card('Payment timeline',z.schedule.map(r=>`<div style="border-top:1px solid var(--line);padding:10px 0"><div class="muted">${r.change>0?'Planned · '+planFmt(r.date):when(r.date)}</div>${line(esc(r.title),r.change)}${line('Balance',r.left)}${r.add?'<strong>Top up another '+cashText(r.add)+' by this point</strong>':''}</div>`).join('')||'No scheduled payments.')+
- card('Bookings',z.unknown.map(item).join('')+z.open.map(item).join('')+'<details><summary>Paid in full · '+e.items.filter(b=>b.cost!=null&&!eventDue(b)).length+'</summary>'+e.items.filter(b=>b.cost!=null&&!eventDue(b)).map(item).join('')+'</details>')
+ '</details><details class="evdetails"><summary>New event or import bookings</summary>'+top+'</details>'+
+ card('Bookings · '+e.items.length,`<div class="evfilters">${filters.map(([k,t,count])=>`<button aria-pressed="${k==='all'}" onclick="eventFilter(this,'${k}')">${t} ${count}</button>`).join('')}</div><div class="evsub">Unpaid includes part-paid bookings. Tap a booking to edit.</div><div id="evRows">${[...overdue,...z.open.filter(b=>!overdue.includes(b)),...z.unknown,...settled].map(item).join('')}</div><div id="evEmpty" hidden>No matching bookings</div>`,e.date?planFmt(e.date):'')
+}
+function eventFilter(button,key){
+ let count=0;
+ for(let b of button.parentElement.children)b.setAttribute('aria-pressed',String(b===button));
+ for(let row of document.querySelectorAll('#evRows .evrow')){
+  row.hidden=!(key==='all'||key===row.dataset.set||key==='late'&&row.dataset.late==='true');
+  if(!row.hidden)count++
+ }
+ $('#evEmpty').hidden=!!count
 }
 function saveEvent(e){
  let list=s.events||=[];if(!list.includes(e))list.push(e);chosenEvent=e.id;save();$('#modal').close();go('Events')
