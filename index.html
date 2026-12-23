@@ -268,10 +268,10 @@ function eventPage(){
  let item=b=>{
   let due=eventDue(b),late=overdue.includes(b),paid=settled.includes(b);
   let state=b.cost==null?'Price needed':paid?'Paid':b.paid?'Part-paid':'Unpaid';
-  return `<button type="button" class="evrow" data-set="${paid?'paid':due?'open':'unknown'}" data-late="${late}" onclick="eventEdit('items',${e.items.indexOf(b)})">
+  return `<div class="evrow" data-set="${paid?'paid':due?'open':'unknown'}" data-late="${late}"><button type="button" class="bookingEdit" onclick="eventEdit('items',${e.items.indexOf(b)})">
   <span><b>${esc(b.title)}</b><small style="color:${late?'var(--red)':paid?'var(--green)':'var(--muted)'}">${state}${due?' · '+when(b.date):''}</small></span>
   <span><b>${b.cost==null?'—':paid?rm(b.cost):cashText(due)+' due'}</b>
-  <small>${due?'Paid '+rm(b.paid):'Edit ›'}</small>${due&&b.share!=100?'<small>Mine '+cashText(eventShare(b))+'</small>':''}</span></button>`
+  <small>${due?'Paid '+rm(b.paid) :b.settlement?'Final '+rm(b.settlement.amount):'Edit ›'}</small>${due&&b.share!=100?'<small>Mine '+cashText(eventShare(b))+'</small>':''}</span></button>${due?`<button type="button" class="bookingPaid" aria-label="Mark ${esc(b.title)} paid" onclick="markBookingPaid(${e.items.indexOf(b)})">✓ Paid</button>`:''}</div>`
  };
  let next=z.schedule.find(x=>x.add);
  let filters=[['all','All',e.items.length],['open','Unpaid',z.open.length],['late','Overdue',overdue.length],['paid','Paid',settled.length]];
@@ -289,6 +289,9 @@ function eventPage(){
  .evfilters button{background:var(--bg);border:0;border-radius:9px;padding:8px 6px;font-size:12px;font-weight:650;flex:auto}
  .evfilters button[aria-pressed=true]{background:var(--solid);color:white}
  .evrow:not([hidden]){width:100%;display:flex;justify-content:space-between;gap:8px;text-align:left;padding:10px 0;background:none;border:0;border-top:1px solid var(--line);font-size:14px;overflow-wrap:anywhere}
+ .evrow{align-items:center}
+ .evrow .bookingEdit{display:flex;align-items:center;justify-content:space-between;gap:6px;text-align:left;flex:1;min-width:0;padding:2px 0;background:none;border:0;font:inherit;color:inherit;overflow-wrap:anywhere}
+ .evrow .bookingPaid{border:0;border-radius:12px;min-height:42px;padding:6px 10px;font-size:13px;font-weight:700;color:var(--green);background:color-mix(in srgb,var(--green) 12%,var(--card));white-space:nowrap}
  .evrow span:last-child{text-align:right;flex-shrink:0;max-width:50%}
  .evrow[data-late=true] b{color:var(--red)}
  .evdetails summary{font-weight:700;cursor:pointer;padding:8px 0}
@@ -322,6 +325,26 @@ function eventPage(){
  '</details><details class="evdetails"><summary>New event or import bookings</summary>'+top+'</details>'+
  card('Bookings · '+e.items.length,`<div class="evfilters">${filters.map(([k,t,count])=>`<button aria-pressed="${k==='all'}" onclick="eventFilter(this,'${k}')">${t} ${count}</button>`).join('')}</div><div class="evsub">Unpaid includes part-paid bookings. Tap a booking to edit.</div><div id="evRows">${[...overdue,...z.open.filter(b=>!overdue.includes(b)),...z.unknown,...settled].map(item).join('')}</div><div id="evEmpty" hidden>No matching bookings</div>`,e.date?planFmt(e.date):'')
 }
+async function markBookingPaid(i,undo=false){
+ let e=activeEvent(),b=e?.items[i];
+ if(!b||b.cost==null)return;
+ let due=eventDue(b),old=b.settlement;
+ if(undo?(!old||due||cents(old.before)+cents(old.amount)!==cents(b.cost)):!due)return;
+ let pending=d=>d.id==='eventForm'&&d.eventId===e.id&&d.args[0]==='items'&&d.args[1]===i;
+ if(readDrafts().some(pending)&&!confirm('This booking has unfinished edits. Discard those edits and continue?'))return;
+ let note=undo?'Undo the final payment of '+rm(old.amount)+' and restore '+rm(old.before)+' already paid?':
+ 'Mark this booking fully paid?\n\nTotal '+rm(b.cost)+'\nAlready paid '+rm(b.paid)+'\nFinal payment '+rm(due/100)+(b.share!=100?'\nConfirm all shares have been paid.':'');
+ if(!confirm(b.title+'\n'+note+'\n\nUpdates Event Budget only. Accounts and savings stay unchanged.'))return;
+ let next={...b,paid:undo?old.before:b.cost};
+ if(undo)delete next.settlement;
+ else next.settlement={before:b.paid,amount:due/100,date:localDate()};
+ e.items[i]=next;
+ if(!await save()){e.items[i]=b;return}
+ let rows=readDrafts().filter(d=>!pending(d));
+ writeDrafts(rows);
+ if(undo)closeSaved();
+ render();notify(undo?'Previous payment restored':'Paid · '+rm(due/100))
+}
 function eventFilter(button,key){
  let count=0;
  for(let b of button.parentElement.children)b.setAttribute('aria-pressed',String(b===button));
@@ -350,11 +373,16 @@ function eventEdit(kind,i=-1){
   fields+=deposit?money('Amount (RM)','amount',b.amount):field('Category','category',b.category)+money('Total cost (RM)','cost',b.cost,'0').replace('required','')+money('Paid so far, including deposit (RM)','paid',b.paid||0,'0')+field('Payer','payer',b.payer)+field('My share of remaining cost (%)','share',b.share??100,'number','required min="0" max="100" step="0.01"')+field('Notes or reference','note',b.note)+'<small>Leave cost blank for an estimate still pending. For several deadlines, enter each instalment as its own booking.</small>'
  }
  $('#modalbody').innerHTML=`<h2>${title}</h2><form id="eventForm"><div class="fields">${fields}<div class="eventActions"><button type="button" class="btn secondary" onclick="cancelDraft()">Cancel</button><button type="submit" class="btn">Save</button></div>${i>=0||kind==='event'?'<button type="button" class="link" id="removeEventRow">Delete</button>':''}</div></form>`;
- let form=$('#eventForm');form.onsubmit=ev=>{
+ let form=$('#eventForm');
+ if(booking&&b.settlement){
+  let p=b.settlement;
+  form.insertAdjacentHTML('afterbegin','<div class="plan-payment-hint"><div>Previously paid '+rm(p.before)+'<br>Final payment '+rm(p.amount)+' · '+esc(planFmt(p.date))+'<br><button type="button" class="link" onclick="markBookingPaid('+i+',true)">Undo final payment</button></div></div>')
+ }
+ form.onsubmit=ev=>{
   ev.preventDefault();let data=new FormData(form),v=Object.fromEntries(data);
   if(meta){v.funds=data.getAll('funds');Object.assign(e,v)}
   else{
-   if(booking){v.cost=v.cost===''?null:n(v.cost);v.paid=n(v.paid);v.share=n(v.share);if(v.paid>n(v.cost))return alert('Paid exceeds total cost. Check both amounts.')}
+   if(booking){v.cost=v.cost===''?null:n(v.cost);v.paid=n(v.paid);v.share=n(v.share);if(b.settlement&&v.paid===b.paid&&v.cost===b.cost)v.settlement=b.settlement;if(v.paid>n(v.cost))return alert('Paid exceeds total cost. Check both amounts.')}
    else v.amount=n(v.amount);
    if(i<0)e[kind].push(v);else e[kind][i]=v
   }
